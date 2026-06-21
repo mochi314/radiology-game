@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>離島の放射線科医 ― 画像診断練習</title>
+<style>
+  :root{
+    --gm-red:#0e7c86; --gm-blue:#0891b2; --gm-bg:#eef5f6; --gm-line:#d7e3e5;
+    --gm-text:#13262b; --gm-muted:#5b6c70; --ok:#188038; --bad:#d93025; --warn:#e8920a;
+    --win-accent:#0e7490;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;height:100%;
+    font-family:"Segoe UI","Hiragino Kaku Gothic ProN","Yu Gothic UI",Meiryo,Roboto,sans-serif;color:var(--gm-text);}
+  /* ===== Windows 11 風デスクトップ ===== */
+  body{
+    background:
+      radial-gradient(1100px 700px at 30% 20%, #15788f 0%, transparent 55%),
+      radial-gradient(900px 700px at 80% 80%, #0c5360 0%, transparent 55%),
+      linear-gradient(135deg,#06222b 0%, #0a3641 45%, #08252e 100%);
+    overflow:hidden;
+  }
+  .desktop-area{position:fixed;inset:0;padding:0;
+    z-index:70;pointer-events:none;}  /* 文脈を最前面に。クリックは透過し、開いたウィンドウのみ受け取る */
+  /* デスクトップのアイコン */
+  .desktop-icons{position:fixed;top:24px;left:24px;display:flex;flex-direction:column;gap:18px;z-index:1;}
+  .desk-icon{width:92px;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;
+    padding:8px 4px;border-radius:8px;border:1px solid transparent;text-align:center;}
+  .desk-icon:hover{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.18);}
+  .desk-icon:active{transform:scale(.96);}
+  .desk-icon .glyph{width:58px;height:58px;border-radius:15px;display:flex;align-items:center;justify-content:center;
+    font-size:30px;box-shadow:0 6px 16px rgba(0,0,0,.35);}
+  .desk-icon.mail .glyph{background:linear-gradient(135deg,#0e7c86,#10b3c4);color:#fff;}
+  .desk-icon.folder .glyph{background:linear-gradient(135deg,#e8b339,#e89b1a);color:#fff;}
+  .desk-icon.generic .glyph{background:linear-gradient(135deg,#3b5566,#27424f);color:#cfe9ee;}
+  .desk-icon .label{font-size:12px;color:#eaf6f8;text-shadow:0 1px 3px rgba(0,0,0,.6);font-weight:600;}
+  .desk-icon .glyph{position:relative;}
+  .desk-icon .glyph .ct{position:absolute;top:-6px;right:-6px;background:#e8920a;color:#fff;font-size:11px;font-weight:800;
+    min-width:20px;height:20px;border-radius:10px;display:flex;align-items:center;justify-content:center;padding:0 5px;box-shadow:0 2px 5px rgba(0,0,0,.4);}
+  /* ===== ウィンドウ（Windows風タイトルバー） ===== */
+  .window{
+    width:min(1100px,92vw);height:min(840px,86vh);background:#fff;border-radius:10px;
+    overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.45);display:flex;flex-direction:column;
+    border:1px solid rgba(255,255,255,.15);
+    position:absolute;left:40px;top:30px;z-index:10;
+    opacity:0;transform:scale(.86) translateY(22px);transform-origin:center 80%;pointer-events:none;
+    transition:opacity .28s ease, transform .34s cubic-bezier(.2,.85,.25,1.12);
+  }
+  .window.open{opacity:1;transform:none;pointer-events:auto;z-index:60;}
+  /* ドラッグ移動・リサイズ */
+  .titlebar{cursor:move;}
+  /* 縁・隅のリサイズハンドル（縁をドラッグ） */
+  .redge{position:absolute;z-index:6;}
+  .redge.n{top:0;left:0;right:0;height:5px;cursor:ns-resize;}
+  .redge.s{bottom:0;left:0;right:0;height:5px;cursor:ns-resize;}
+  .redge.e{top:0;bottom:0;right:0;width:5px;cursor:ew-resize;}
+  .redge.w{top:0;bottom:0;left:0;width:5px;cursor:ew-resize;}
+  .redge.ne{top:0;right:0;width:12px;height:12px;cursor:nesw-resize;}
+  .redge.nw{top:0;left:0;width:12px;height:12px;cursor:nwse-resize;}
+  .redge.sw{bottom:0;left:0;width:12px;height:12px;cursor:nesw-resize;}
+  .redge.se{bottom:0;right:0;width:14px;height:14px;cursor:nwse-resize;z-index:7;}
+  /* 左メニューをウィンドウ幅で可変に */
+  #mailWindow.w-compact .gm-body{grid-template-columns:168px 1fr;}
+  #mailWindow.w-compact .compose{padding:12px 14px;font-size:13px;}
+  #mailWindow.w-mini .gm-body{grid-template-columns:1fr;}
+  #mailWindow.w-mini .gm-side{display:none;}
+  #mailWindow.w-mini .work2{grid-template-columns:1fr;}            /* 極狭時のみ縦積み */
+  .titlebar{height:36px;background:#f3f3f3;border-bottom:1px solid #e5e5e5;
+    display:flex;align-items:center;padding:0 0 0 12px;font-size:13px;color:#3b3b3b;user-select:none;}
+  .titlebar .favicon{width:16px;height:16px;border-radius:4px;background:linear-gradient(135deg,#0e7c86,#10b3c4);
+    display:inline-flex;align-items:center;justify-content:center;color:#fff;font-size:10px;font-weight:800;margin-right:8px;}
+  .titlebar .wtitle{font-weight:500;}
+  .winbtns{margin-left:auto;display:flex;height:100%;}
+  .winbtns button{width:46px;height:100%;border:none;background:transparent;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;color:#3b3b3b;font-size:13px;}
+  .winbtns button:hover{background:#e5e5e5;}
+  .winbtns button.close:hover{background:#e81123;color:#fff;}
+  /* ===== Gmail 風ヘッダ ===== */
+  .gm-header{height:56px;display:flex;align-items:center;gap:14px;padding:0 16px;border-bottom:1px solid var(--gm-line);background:#fff;}
+  .gm-burger{font-size:20px;color:var(--gm-muted);cursor:default;}
+  .gm-logo{display:flex;align-items:center;gap:8px;font-size:20px;color:#3f5358;font-weight:500;letter-spacing:.02em;}
+  .gm-logo .favicon{width:26px;height:26px;border-radius:7px;background:linear-gradient(135deg,#0e7c86,#10b3c4);
+    display:inline-flex;align-items:center;justify-content:center;color:#fff;font-size:15px;font-weight:800;box-shadow:0 1px 4px rgba(14,124,134,.4);}
+  .gm-logo .m{color:var(--gm-red);font-weight:700;}
+  .gm-search{flex:1;max-width:640px;background:#e1f0f2;border-radius:8px;height:40px;display:flex;align-items:center;
+    padding:0 14px;color:var(--gm-muted);font-size:14px;gap:10px;}
+  .gm-search input{border:none;background:transparent;outline:none;flex:1;font-size:14px;color:var(--gm-text);}
+  .gm-avatar{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#0e7c86,#10b3c4);color:#fff;display:flex;align-items:center;
+    justify-content:center;font-weight:600;margin-left:auto;}
+  /* ===== 本体レイアウト ===== */
+  .gm-body{flex:1;display:grid;grid-template-columns:230px 1fr;min-height:0;}
+  /* サイドバー */
+  .gm-side{padding:14px 10px;overflow:auto;border-right:1px solid var(--gm-line);}
+  .compose{display:flex;align-items:center;gap:12px;background:#bce8ec;border:none;border-radius:16px;
+    padding:14px 22px 14px 16px;font-size:14px;color:#003b40;font-weight:700;cursor:default;box-shadow:0 1px 3px rgba(0,0,0,.1);}
+  .compose .plus{font-size:20px;}
+  .gm-nav{margin-top:14px;}
+  .gm-nav .item{display:flex;align-items:center;gap:16px;padding:8px 18px;border-radius:0 16px 16px 0;
+    font-size:14px;color:#202124;cursor:pointer;}
+  .gm-nav .item.active{background:#cbeaed;font-weight:700;color:#003b40;}
+  .gm-nav .item .ic{width:18px;text-align:center;}
+  .gm-nav .item .cnt{margin-left:auto;font-size:12px;color:var(--gm-muted);}
+  .scorecard{margin:18px 12px 0;padding:12px;border:1px solid var(--gm-line);border-radius:10px;background:var(--gm-bg);font-size:13px;}
+  .scorecard b{font-size:20px;color:var(--gm-blue);}
+  /* リスト/開封の切替領域 */
+  .gm-main{min-height:0;min-width:0;display:flex;flex-direction:column;background:#fff;overflow:hidden;}
+  /* 受信トレイのツールバー */
+  .list-toolbar{height:44px;display:flex;align-items:center;gap:6px;padding:0 16px;color:var(--gm-muted);border-bottom:1px solid var(--gm-line);font-size:13px;}
+  /* メール一覧 */
+  .maillist{overflow:auto;flex:1;}
+  .mailrow{display:flex;align-items:center;gap:12px;padding:0 16px;height:48px;border-bottom:1px solid #f1f3f4;cursor:pointer;}
+  .mailrow:hover{box-shadow:0 1px 5px rgba(0,0,0,.16);z-index:1;}
+  .mailrow:hover .date{display:none;}
+  .mailrow:hover .hoveract{display:flex;}
+  .mailrow.unread{background:#fff;font-weight:700;}
+  .mailrow.read{background:#f6f8fc;color:#5f6368;font-weight:400;}
+  .mailrow .star{color:#c4c7c5;font-size:16px;flex:0 0 auto;}
+  .mailrow .ava{width:28px;height:28px;border-radius:50%;color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;flex:0 0 auto;}
+  .mailrow .who{flex:0 0 168px;width:168px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;}
+  .mailrow .subj{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;}
+  .mailrow .subj .snip{color:#5f6368;font-weight:400;}
+  .mailrow .right{flex:0 0 auto;display:flex;align-items:center;gap:8px;margin-left:8px;}
+  .mailrow .clip{color:#5f6368;font-size:14px;}
+  .mailrow .done{color:var(--ok);font-size:11px;font-weight:700;}
+  .mailrow .date{font-size:12px;color:#5f6368;min-width:56px;text-align:right;}
+  .mailrow.unread .date{color:#202124;font-weight:700;}
+  .mailrow .hoveract{display:none;gap:14px;color:#5f6368;font-size:15px;}
+  /* 開封ビュー */
+  .openview{flex:1;min-height:0;display:none;flex-direction:column;}
+  .openview.show{display:flex;}
+  .ov-bar{height:44px;display:flex;align-items:center;gap:14px;padding:0 16px;border-bottom:1px solid var(--gm-line);color:var(--gm-muted);}
+  .ov-back{cursor:pointer;font-size:18px;}
+  .ov-scroll{overflow:auto;flex:1;padding:18px 28px;}
+  .ov-subject{font-size:20px;font-weight:400;margin:0 0 14px;}
+  .ov-subject .mod{font-size:12px;background:#d4eef0;color:#0e7490;border-radius:8px;padding:3px 10px;margin-left:10px;vertical-align:middle;font-weight:600;}
+  .ov-sender{display:flex;align-items:center;gap:12px;margin-bottom:14px;}
+  .ov-sender .ava{width:40px;height:40px;border-radius:50%;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;}
+  .ov-sender .name{font-size:14px;font-weight:600;}
+  .ov-sender .addr{font-size:12px;color:var(--gm-muted);}
+  .ov-sender .date{margin-left:auto;font-size:12px;color:var(--gm-muted);}
+  .ov-text{font-size:14px;line-height:1.7;white-space:pre-wrap;color:#202124;}
+  .attach-head{margin:18px 0 8px;font-size:13px;color:var(--gm-muted);display:flex;align-items:center;gap:8px;}
+  /* 画像＋返信の2カラム */
+  .work2{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:6px;}  /* 画像:返信 ＝ 1:1 */
+  /* 返信欄の縦積みはウィンドウ幅(w-mini)で制御するため、ビューポート基準の指定は使わない */
+  .viewer-card{border:1px solid var(--gm-line);border-radius:12px;padding:14px;background:#fafafa;}
+  .viewer-toolbar{display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--gm-muted);margin-bottom:10px;}
+  .viewer-toolbar label{display:flex;align-items:center;gap:6px;}
+  .viewer-toolbar input[type=range]{width:84px;}
+  .viewer{position:relative;width:100%;max-width:440px;aspect-ratio:1/1;background:#000;border-radius:8px;overflow:hidden;cursor:crosshair;user-select:none;margin:0 auto;}
+  .viewer .imglayer{position:absolute;inset:0;width:100%;height:100%;}
+  .viewer .imglayer svg,.viewer .imglayer img{width:100%;height:100%;display:block;object-fit:contain;}
+  .roi{position:absolute;border:2px solid var(--warn);background:rgba(249,171,0,.18);pointer-events:none;}
+  .answer-roi{position:absolute;border:2px dashed var(--ok);background:rgba(24,128,56,.14);pointer-events:none;display:none;}
+  .viewer .hint{position:absolute;left:8px;bottom:8px;font-size:11px;color:#fff;background:rgba(0,0,0,.55);padding:3px 8px;border-radius:6px;}
+  .roi-status{font-size:12px;color:var(--gm-muted);margin-top:8px;text-align:center;}
+  .roi-status.set{color:var(--ok);font-weight:600;}
+  /* 返信カード（Gmail風） */
+  .reply-card{border:1px solid var(--gm-line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 2px 10px rgba(0,0,0,.08);height:fit-content;}
+  .reply-head{background:#e3f2f3;padding:10px 14px;font-size:13px;font-weight:600;color:#13262b;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--gm-line);}
+  .reply-body{padding:14px;display:flex;flex-direction:column;gap:12px;}
+  .reply-to{font-size:12px;color:var(--gm-muted);border-bottom:1px solid var(--gm-line);padding-bottom:8px;}
+  .field label{display:block;font-size:12px;color:var(--gm-muted);margin-bottom:4px;}
+  .field input,.field select,.field textarea{width:100%;border:1px solid var(--gm-line);border-radius:8px;
+    padding:9px 10px;font-size:13px;font-family:inherit;color:var(--gm-text);background:#fff;}
+  .field textarea{min-height:120px;resize:vertical;line-height:1.6;}
+  .field .help{font-size:11px;color:var(--gm-muted);margin-top:3px;}
+  .btn{background:var(--gm-blue);color:#fff;border:none;border-radius:18px;padding:9px 22px;font-size:14px;cursor:pointer;font-weight:600;}
+  .btn:hover{background:#0b7c8c;}
+  .btn.ghost{background:#fff;border:1px solid var(--gm-line);color:var(--gm-blue);border-radius:8px;padding:5px 12px;font-size:12px;font-weight:600;}
+  /* 結果 */
+  .result{border:1px solid var(--gm-line);border-radius:10px;padding:14px;font-size:13px;line-height:1.6;background:#fff;}
+  .result .row{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px dashed var(--gm-line);}
+  .result .row:last-of-type{border-bottom:none;}
+  .tag{font-weight:700;}.tag.ok{color:var(--ok);}.tag.ng{color:var(--bad);}.tag.part{color:var(--warn);}
+  .result h4{margin:12px 0 4px;font-size:13px;}
+  .muted{color:var(--gm-muted);}
+  /* デバッグ用ボタン */
+  .debugbar{display:flex;align-items:center;gap:8px;padding:8px;border:1px dashed #c0392b66;border-radius:8px;background:#fff6f6;}
+  .debugbar .dbg-label{font-size:11px;color:#b23b3b;font-weight:700;}
+  .debugbar .dbg{border:none;border-radius:6px;padding:5px 10px;font-size:12px;font-weight:700;color:#fff;cursor:pointer;}
+  .debugbar .dbg.ok{background:var(--ok);}.debugbar .dbg.ng{background:var(--bad);}
+  .reward{font-size:15px;font-weight:800;color:var(--ok);}
+  .kw{display:inline-block;font-size:11px;border-radius:6px;padding:2px 8px;margin:2px 3px 0 0;}
+  .kw.hit{background:#e6f4ea;color:var(--ok);}.kw.miss{background:#fce8e6;color:var(--bad);}
+  /* ===== Windows タスクバー ===== */
+  .taskbar{position:fixed;left:0;right:0;bottom:0;height:48px;background:rgba(243,243,243,.85);
+    backdrop-filter:blur(20px);border-top:1px solid rgba(255,255,255,.4);display:flex;align-items:center;justify-content:center;gap:8px;z-index:50;}
+  .taskbar .tb-icon{width:40px;height:40px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:20px;cursor:default;}
+  .taskbar .tb-icon:hover{background:rgba(0,0,0,.06);}
+  .taskbar .tb-icon.active{background:rgba(0,0,0,.08);position:relative;}
+  .taskbar .tb-icon.active::after{content:"";position:absolute;bottom:2px;width:14px;height:3px;border-radius:2px;background:var(--win-accent);}
+  .tray{position:fixed;right:14px;bottom:0;height:48px;display:flex;align-items:center;gap:14px;color:#1b1b1b;font-size:12px;z-index:51;}
+  .tray .clock{text-align:right;line-height:1.2;}
+  /* 飾りボタンの「ぶぶっ」 */
+  @keyframes shake{10%,90%{transform:translateX(-2px)}20%,80%{transform:translateX(3px)}
+    30%,50%,70%{transform:translateX(-5px)}40%,60%{transform:translateX(5px)}}
+  .shake{animation:shake .4s;}
+  .decoy{cursor:pointer;}
+  /* 新着メールのトースト */
+  .toast{position:fixed;top:16px;left:50%;z-index:120;display:flex;align-items:center;gap:12px;
+    background:#fff;border:1px solid var(--gm-line);border-radius:12px;padding:12px 16px;max-width:360px;cursor:pointer;
+    box-shadow:0 12px 34px rgba(0,0,0,.3);transform:translateX(-50%) translateY(-160%);opacity:0;transition:transform .4s cubic-bezier(.2,.9,.3,1.2),opacity .4s;}
+  .toast.show{transform:translateX(-50%) translateY(0);opacity:1;}
+  .toast .ava{width:34px;height:34px;border-radius:50%;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;flex:0 0 auto;}
+  .toast .tt{font-size:13px;font-weight:700;color:#202124;}
+  .toast .ts{font-size:12px;color:var(--gm-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:270px;}
+  /* ===== エクスプローラー（症例フォルダ） ===== */
+  .window.explorer{max-width:780px;height:min(76vh,600px);}
+  .exp-toolbar{display:flex;align-items:center;gap:14px;height:42px;padding:0 14px;border-bottom:1px solid var(--gm-line);
+    background:#fafcfc;font-size:13px;color:var(--gm-muted);}
+  .exp-toolbar .exp-nav{width:28px;height:28px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;
+    color:#9aa7ab;font-size:18px;cursor:pointer;user-select:none;}
+  .exp-toolbar .exp-nav.active{color:var(--gm-blue);}
+  .exp-toolbar .exp-nav:hover{background:#e6eef0;color:var(--gm-text);}
+  .exp-toolbar .exp-path{background:#fff;border:1px solid var(--gm-line);border-radius:6px;padding:4px 10px;flex:1;color:var(--gm-text);}
+  .exp-toolbar .exp-count{color:var(--gm-muted);font-size:12px;}
+  .exp-head{display:flex;align-items:center;height:34px;padding:0 14px;border-bottom:1px solid var(--gm-line);
+    background:#f1f5f6;font-size:12px;color:var(--gm-muted);font-weight:700;user-select:none;}
+  .exp-head .col{cursor:pointer;padding:0 6px;white-space:nowrap;}
+  .exp-head .col:hover{color:var(--gm-text);}
+  .exp-head .col.active{color:var(--gm-blue);}
+  .c-name{flex:1;min-width:0;}.c-kind{width:78px;}.c-region{width:86px;}.c-diff{width:92px;}.c-date{width:64px;}.c-score{width:78px;text-align:right;}
+  .dstars{color:var(--warn);letter-spacing:-1px;font-size:12px;}
+  .difftag{font-size:12px;font-weight:700;border-radius:6px;padding:2px 10px;background:#fff4e0;color:#9a6a1a;}
+  .difftag .dstars{font-size:12px;}
+  .dex-roinote{font-size:11px;color:var(--ok);font-weight:600;}
+  .exp-list{overflow:auto;flex:1;}
+  .exp-row{display:flex;align-items:center;height:46px;padding:0 14px;border-bottom:1px solid #f1f3f4;cursor:pointer;font-size:13px;}
+  .exp-row:hover{background:#eef6f7;}
+  .exp-row .c-name{display:flex;align-items:center;gap:10px;overflow:hidden;}
+  .exp-row .thumb{width:30px;height:30px;border-radius:5px;overflow:hidden;flex:0 0 auto;background:#000;border:1px solid var(--gm-line);}
+  .exp-row .thumb img{width:100%;height:100%;object-fit:cover;display:block;}
+  .exp-row .dx{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .exp-row .kindtag{display:inline-block;font-size:11px;font-weight:700;border-radius:5px;padding:2px 8px;}
+  .kindtag.X線{background:#e6eef0;color:#41606a;}.kindtag.CT{background:#e7eafc;color:#3b49a8;}
+  .kindtag.MRI{background:#e9f0e7;color:#3c7a3c;}.kindtag.エコー{background:#fbeede;color:#9a6a1a;}
+  .exp-row .c-score{text-align:right;font-variant-numeric:tabular-nums;}
+  .exp-row .ok{color:var(--ok);font-weight:700;}.exp-row .ng{color:var(--bad);font-weight:700;}
+  .exp-empty{padding:40px 20px;text-align:center;color:var(--gm-muted);font-size:13px;}
+  /* 図鑑エントリ */
+  .exp-detail{display:none;flex-direction:column;flex:1;min-height:0;}
+  .exp-detail.show{display:flex;}
+  .dex-scroll{overflow:auto;flex:1;padding:20px;}
+  .dex-card{display:grid;grid-template-columns:240px 1fr;gap:22px;align-items:start;}
+  @media(max-width:640px){.dex-card{grid-template-columns:1fr;}}
+  .dex-left{display:flex;flex-direction:column;gap:10px;}
+  .dex-img{width:100%;aspect-ratio:1/1;background:#000;border-radius:10px;overflow:hidden;border:1px solid var(--gm-line);box-shadow:0 4px 14px rgba(0,0,0,.18);}
+  .dex-img{position:relative;}
+  .dex-img img{width:100%;height:100%;object-fit:contain;display:block;}
+  .dex-roi{position:absolute;border:2px dashed #22c55e;background:rgba(34,197,94,.16);border-radius:4px;pointer-events:none;}
+  .dex-no{font-size:12px;font-weight:800;letter-spacing:.06em;color:#0e7c86;}
+  .dex-name{margin:2px 0 8px;font-size:24px;font-weight:800;color:var(--gm-text);}
+  .dex-tags{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;}
+  .dex-tags .regiontag{font-size:12px;font-weight:700;border-radius:6px;padding:2px 10px;background:#eef1f2;color:#41606a;}
+  .dex-section{margin-bottom:16px;}
+  .dex-section h4{margin:0 0 5px;font-size:13px;color:#0e7c86;border-left:3px solid #10b3c4;padding-left:8px;}
+  .dex-section p{margin:0;font-size:14px;line-height:1.7;color:#293438;}
+  .dex-result{background:#f6fafb;border:1px solid var(--gm-line);border-radius:10px;padding:12px 14px;font-size:13px;line-height:1.8;}
+  .dex-result .rrow{display:flex;justify-content:space-between;}
+  .dex-result .ok{color:var(--ok);font-weight:700;}.dex-result .ng{color:var(--bad);font-weight:700;}
+  /* 配布版クレジット */
+  .credit{position:fixed;left:14px;bottom:54px;z-index:5;max-width:62%;pointer-events:none;
+    color:rgba(255,255,255,.72);font-size:11px;line-height:1.5;text-shadow:0 1px 3px rgba(0,0,0,.6);}
+</style>
+</head>
+<body>
+<!-- デスクトップのアイコン -->
+<div class="desktop-icons" id="desktopIcons">
+  <div class="desk-icon mail" id="mailIcon">
+    <div class="glyph">✉️<span class="ct" id="iconCount" style="display:none">0</span></div>
+    <div class="label">R Mail</div>
+  </div>
+  <div class="desk-icon folder" id="folderIcon"><div class="glyph">📁</div><div class="label">症例フォルダ</div></div>
+  <div class="desk-icon generic decoy"><div class="glyph">🗑️</div><div class="label">ごみ箱</div></div>
+</div>
+<div class="desktop-area">
+  <div class="window" id="mailWindow">
+    <!-- Windows タイトルバー -->
+    <div class="titlebar">
+      <span class="favicon">R</span>
+      <span class="wtitle">受信トレイ</span>
+      <div class="winbtns">
+        <button title="最小化">▁</button>
+        <button title="最大化">▢</button>
+        <button class="close" id="closeBtn" title="閉じる">✕</button>
+      </div>
+    </div>
+    <!-- Gmail ヘッダ -->
+    <div class="gm-header">
+      <span class="gm-burger">☰</span>
+      <span class="gm-logo"><span><span class="m">R</span> Mail</span></span>
+      <div class="gm-search">🔍<input placeholder="メールを検索" disabled></div>
+      <div class="gm-avatar">放</div>
+    </div>
+    <!-- 本体 -->
+    <div class="gm-body">
+      <!-- サイドバー -->
+      <aside class="gm-side">
+        <button class="compose"><span class="plus">✎</span>作成</button>
+        <nav class="gm-nav">
+          <div class="item active"><span class="ic">📥</span>受信トレイ<span class="cnt" id="navCnt"></span></div>
+          <div class="item"><span class="ic">★</span>スター付き</div>
+          <div class="item"><span class="ic">🕘</span>スヌーズ中</div>
+          <div class="item"><span class="ic">📤</span>送信済み</div>
+          <div class="item"><span class="ic">📄</span>下書き</div>
+        </nav>
+        <div class="scorecard">
+          本日の報酬<br><b id="moneyNum">¥0</b><br>
+          <span class="muted" id="dayProgress">処理済 0 件</span>
+        </div>
+      </aside>
+      <!-- メイン -->
+      <section class="gm-main">
+        <!-- 一覧 -->
+        <div class="list-toolbar" id="listToolbar">☐ ⟳ ⋮ <span style="margin-left:auto">1–3 / 3</span></div>
+        <div class="maillist" id="maillist"></div>
+        <!-- 開封 -->
+        <div class="openview" id="openview">
+          <div class="ov-bar"><span class="ov-back" id="backBtn" title="受信トレイに戻る">←</span> アーカイブ・削除・⋮</div>
+          <div class="ov-scroll">
+            <h1 class="ov-subject" id="ovSubject"></h1>
+            <div class="ov-sender" id="ovSender"></div>
+            <div class="ov-text" id="ovText"></div>
+            <div class="attach-head">📎 添付画像 ― ドラッグして異常部位を四角で囲んでください</div>
+            <div class="work2">
+              <!-- 画像 -->
+              <div class="viewer-card">
+                <div class="viewer-toolbar">
+                  <label>明るさ<input type="range" id="bright" min="50" max="180" value="100"></label>
+                  <label>コントラスト<input type="range" id="contrast" min="50" max="220" value="100"></label>
+                  <button class="btn ghost" id="resetRoi">指摘やり直し</button>
+                  <button class="btn ghost" id="toggleAns" style="display:none">正解領域</button>
+                </div>
+                <div class="viewer" id="viewer">
+                  <div class="imglayer" id="imglayer"></div>
+                  <div class="answer-roi" id="answerRoi"></div>
+                  <div class="roi" id="roi" style="display:none"></div>
+                  <div class="hint">ドラッグで囲む</div>
+                </div>
+                <div class="roi-status" id="roiStatus">未指摘</div>
+              </div>
+              <!-- 返信 -->
+              <div class="reply-card">
+                <div class="reply-head">↩ 返信を作成</div>
+                <div class="reply-body">
+                  <div class="reply-to" id="replyTo"></div>
+                  <div class="field">
+                    <label>所見（自由記載・内容も採点）</label>
+                    <textarea id="finding" placeholder="例）右上肺野に境界明瞭な孤立性結節影を認めます。CTでの精査を推奨します。"></textarea>
+                    <div class="help">部位・所見・性状や推奨など、押さえるべき要素を盛り込むと加点されます。</div>
+                  </div>
+                  <div class="field">
+                    <label>診断名</label>
+                    <select id="diagnosis"></select>
+                  </div>
+                  <button class="btn" id="sendBtn">診断を送信</button>
+                  <div id="resultBox"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- 症例フォルダ（エクスプローラー） -->
+  <div class="window explorer" id="folderWindow">
+    <div class="titlebar">
+      <span class="favicon" style="background:linear-gradient(135deg,#e8b339,#e89b1a)">📁</span>
+      <span class="wtitle">症例フォルダ</span>
+      <div class="winbtns">
+        <button title="最小化">▁</button>
+        <button title="最大化">▢</button>
+        <button class="close" id="folderClose" title="閉じる">✕</button>
+      </div>
+    </div>
+    <div class="exp-toolbar">
+      <span class="exp-nav" id="expNav" title="一覧に戻る">←</span>
+      <span class="exp-path" id="expPath">🖥 PC › 症例フォルダ</span>
+      <span class="exp-count" id="expCount"></span>
+    </div>
+    <div class="exp-head">
+      <span class="col c-name" data-sort="diagnosis">診断名</span>
+      <span class="col c-kind" data-sort="kind">種類</span>
+      <span class="col c-region" data-sort="region">部位</span>
+      <span class="col c-diff" data-sort="difficulty">難易度</span>
+      <span class="col c-date" data-sort="seq">受信</span>
+      <span class="col c-score" data-sort="score">得点</span>
+    </div>
+    <div class="exp-list" id="expList"></div>
+    <!-- 図鑑エントリ -->
+    <div class="exp-detail" id="expDetail">
+      <div class="dex-scroll"><div class="dex-card" id="dexCard"></div></div>
+    </div>
+  </div>
+</div>
+
+<div class="credit">⚠️ 教育目的のデモです。実際の診断には使用できません。<br>画像: NIH ChestX-ray14 (NIH Clinical Center, 米国) ／ 出題は教育用に再構成</div>
+
+<!-- Windows タスクバー -->
+<div class="taskbar">
+  <span class="tb-icon" title="スタート">⊞</span>
+  <span class="tb-icon" title="検索">🔍</span>
+  <span class="tb-icon" id="taskMail" title="R Mail">📧</span>
+  <span class="tb-icon" id="taskFolder" title="症例フォルダ">📁</span>
+  <span class="tb-icon" title="ブラウザ">🌐</span>
+</div>
+<div class="tray"><span>🔊 📶</span><div class="clock" id="clock"></div></div>
+
+<script src="cases.js"></script>
+<script>
+/* =========================================================================
+   ▼ 症例バンク ―― 外部の cases.js (window.CASE_BANK) を使用。
+   無ければ casebank/cases.sample.js のサンプルにフォールバック。
+   スキーマは casebank/README.md を参照。
+   ========================================================================= */
+const CASES = (window.CASE_BANK && window.CASE_BANK.length) ? window.CASE_BANK : [];
+
+/* ===== 配点 ===== */
+const PT_LOC=40, PT_DX=30, PT_FIND=30;
+
+
+/* ========================== ゲーム状態 ========================== */
+/* 受信メールは固定数ではなく、テンプレ(CASES)からランダム生成して無限に届く */
+let inbox=[];              // 受信メール(インスタンス)の配列
+let current=null;          // 現在開いているメッセージ
+let seqCounter=0, idCounter=0;
+const PAY_PER_LEVEL=3000;  // 難易度1あたりの満点報酬（円）
+let deliverTimer=null;
+let pendingTarget=4+Math.floor(Math.random()*3);  // 未返信の上限目標(4〜6件)
+
+/* 難易度(1〜5)に応じて本文(病歴ヒント)を増減 */
+function buildText(tpl,difficulty){
+  const show=5-difficulty;                    // 難易度5→0個, 難易度1→4個
+  const hints=(tpl.hints||[]).slice(0,show);   // 病歴は「ありふれた→決定的」の順
+  return {
+    body: hints.length ? ("いつもお世話になっております。\n"+hints.join("\n")+"\nご精査願います。") : "ご精査願います。",
+    snippet: hints.length ? hints.join(" ") : "ご精査願います。"
+  };
+}
+/* 差出人プール（病院名・アドレス・アバター色）。症例データには持たせずゲーム側で付与 */
+const SENDERS=[
+  {sender:"南風総合病院",   from:"rad@haebyoin.example.jp",   avatar:"#1a73e8"},
+  {sender:"離島中央病院",   from:"er@ritou-cent.example.jp",  avatar:"#d93025"},
+  {sender:"はまゆうクリニック", from:"info@hamayuu.example.jp", avatar:"#188038"},
+  {sender:"北浜病院",       from:"surg@kitahama.example.jp",  avatar:"#9334e6"},
+  {sender:"うみかぜ医院",   from:"spine@umikaze.example.jp",  avatar:"#e8710a"},
+  {sender:"さんご診療所",   from:"clinic@sango.example.jp",   avatar:"#0e7c86"},
+];
+/* 1通のメールを生成（テンプレ・難易度・差出人ともランダム） */
+function makeMessage(tpl){
+  const difficulty=1+Math.floor(Math.random()*5);
+  const t=buildText(CASES[tpl],difficulty);
+  const c=CASES[tpl];
+  const sd=SENDERS[Math.floor(Math.random()*SENDERS.length)];
+  // 難易度5は件名も本文も「ご精査願います」だけ（こだわりポイント）
+  const subject = difficulty===5 ? "ご精査願います" : (c.modality+" 読影のご依頼");
+  const now=new Date();
+  return {id:++idCounter, tpl, difficulty, subject, body:t.body, snippet:t.snippet,
+    sender:sd.sender, from:sd.from, avatar:sd.avatar, hospital:sd.sender,
+    date:now.toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'}), seq:++seqCounter,
+    done:false, opened:false, score:0, money:0, locOk:false, dxOk:false, findRes:null,
+    userRoi:null, savedFinding:undefined, savedDx:undefined};
+}
+/* 難易度×達成度で報酬を計算（難易度が高いほど高額） */
+function calcMoney(d,score){return Math.round(d*PAY_PER_LEVEL*(score/100)/100)*100;}
+function yen(n){return "¥"+(n||0).toLocaleString();}
+function stars(d){return "★".repeat(d)+"☆".repeat(5-d);}
+const $=id=>document.getElementById(id);
+const viewer=$("viewer"),roiEl=$("roi"),ansEl=$("answerRoi"),imglayer=$("imglayer");
+
+/* 時計 */
+function tick(){const d=new Date();
+  $("clock").innerHTML=d.toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'})+"<br>"+
+    d.toLocaleDateString('ja-JP',{year:'numeric',month:'2-digit',day:'2-digit'});}
+tick();setInterval(tick,1000);
+
+/* スコア表示 */
+function pendingCount(){return inbox.filter(m=>!m.done).length;}
+function refreshScore(){
+  const money=inbox.reduce((a,m)=>a+(m.money||0),0);
+  const answered=inbox.filter(m=>m.done).length;
+  $("moneyNum").textContent=yen(money);
+  $("dayProgress").textContent="処理済 "+answered+" 件";
+  const pc=pendingCount();
+  $("navCnt").textContent=pc||"";
+  const ic=$("iconCount");ic.textContent=pc;ic.style.display=pc?"flex":"none";
+  if($("folderWindow").classList.contains("open"))renderExplorer();
+}
+
+/* ===== メールの配信（無限ドリップ） ===== */
+let deliveryQueue=[];
+function buildQueue(){deliveryQueue=CASES.map((_,i)=>i);for(let i=deliveryQueue.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[deliveryQueue[i],deliveryQueue[j]]=[deliveryQueue[j],deliveryQueue[i]];}}
+function deliverMessage(){
+  if(!deliveryQueue.length)return false;        // ランダム一巡：在庫が尽きたら終了
+  const tpl=deliveryQueue.shift();
+  const m=makeMessage(tpl);
+  inbox.push(m);
+  renderList();
+  notify(m);
+  return true;
+}
+function scheduleDelivery(){
+  if(deliverTimer)return;
+  if(!deliveryQueue.length)return;            // ランダム一巡：在庫が尽きたら配信終了
+  if(pendingCount()>=pendingTarget)return;    // 未返信が上限(4〜6)に達したら待つ
+  const cold = inbox.length===0;              // 最初の数通は短め(2〜5秒)
+  const delay = cold ? (2000+Math.random()*3000) : (10000+Math.random()*25000);
+  deliverTimer=setTimeout(()=>{
+    deliverTimer=null;
+    deliverMessage();
+    pendingTarget=4+Math.floor(Math.random()*3); // 次の上限目標を再抽選(4〜6)
+    scheduleDelivery();                        // 足りなければ続けて補充（無限）
+  },delay);
+}
+/* 新着トースト */
+function notify(m){
+  const t=document.createElement("div");
+  t.className="toast";
+  t.innerHTML=`<span class="ava" style="background:${m.avatar}">${m.sender[0]}</span>
+    <div><div class="tt">新着メール：${m.sender}</div><div class="ts">${m.subject}</div></div>`;
+  document.body.appendChild(t);
+  if(navigator.vibrate)navigator.vibrate([60,40,60]);
+  requestAnimationFrame(()=>t.classList.add("show"));
+  setTimeout(()=>{t.classList.remove("show");setTimeout(()=>t.remove(),400);},5000);
+  t.onclick=()=>{t.remove();if(!$("mailWindow").classList.contains("open"))openMail();showList();};
+}
+
+/* 受信トレイ一覧 */
+function renderList(){
+  const box=$("maillist");box.innerHTML="";
+  const sorted=[...inbox].sort((a,b)=>b.seq-a.seq);   // 新着が上
+  sorted.forEach(m=>{
+    const c=CASES[m.tpl];
+    const row=document.createElement("div");
+    row.className="mailrow "+(m.opened?"read":"unread");
+    row.innerHTML=`<span class="star">☆</span>
+      <span class="ava" style="background:${m.avatar}">${m.sender[0]}</span>
+      <span class="who">${m.sender}</span>
+      <span class="subj">${m.subject} <span class="snip">- ${m.snippet}</span></span>
+      <span class="right">
+        ${m.done?'<span class="done">✓返信済</span>':''}
+        <span class="clip" title="${c.modality}を添付">📎</span>
+        <span class="date">${m.date}</span>
+        <span class="hoveract"><span title="アーカイブ">🗄️</span><span title="削除">🗑️</span><span title="既読">✉️</span></span>
+      </span>`;
+    row.onclick=()=>openMsg(m.id);
+    box.appendChild(row);
+  });
+  const n=inbox.length;
+  $("listToolbar").innerHTML=`☐ ⟳ ⋮ <span style="margin-left:auto">${n?1:0}–${n} / ${n}</span>`;
+  refreshScore();
+}
+
+/* 一覧⇄開封の切替 */
+function showList(){$("openview").classList.remove("show");$("maillist").style.display="";$("listToolbar").style.display="";renderList();}
+$("backBtn").onclick=showList;
+
+/* メールを開く */
+function openMsg(id){
+  const m=inbox.find(x=>x.id===id);if(!m)return;
+  current=m;m.opened=true;
+  const c=CASES[m.tpl];
+  $("maillist").style.display="none";$("listToolbar").style.display="none";
+  $("openview").classList.add("show");
+  $("ovSubject").innerHTML=`${m.subject}<span class="mod">${c.modality}</span>`;
+  $("ovSender").innerHTML=`<span class="ava" style="background:${m.avatar}">${m.sender[0]}</span>
+    <span><span class="name">${m.sender}</span> <span class="addr">&lt;${m.from}&gt;</span><br>
+    <span class="addr">${m.hospital}</span></span><span class="date">${m.date}</span>`;
+  $("ovText").textContent=m.body;
+  $("replyTo").textContent="宛先: "+m.from;
+  imglayer.innerHTML = `<img src="${c.image}" alt="" draggable="false">`;
+  const sel=$("diagnosis");sel.innerHTML=`<option value="">― 選択してください ―</option>`;
+  c.choices.forEach(ch=>{const o=document.createElement("option");o.value=ch;o.textContent=ch;sel.appendChild(o);});
+  $("bright").value=100;$("contrast").value=100;applyFilter();
+  roiEl.style.display="none";ansEl.style.display="none";$("toggleAns").style.display="none";
+  $("roiStatus").textContent="未指摘";$("roiStatus").className="roi-status";
+  $("finding").value="";sel.value="";$("resultBox").innerHTML="";
+  if(!m.done)m.userRoi=null;
+  if(m.done){restoreInputs();showResult();}
+  refreshScore();
+}
+function restoreInputs(){const m=current;if(m.savedFinding!==undefined)$("finding").value=m.savedFinding;if(m.savedDx)$("diagnosis").value=m.savedDx;}
+
+/* 明るさ・コントラスト */
+function applyFilter(){imglayer.style.filter=`brightness(${$("bright").value}%) contrast(${$("contrast").value}%)`;}
+$("bright").oninput=applyFilter;$("contrast").oninput=applyFilter;
+
+/* ========== 矩形ROI ========== */
+let drawing=false,startX=0,startY=0;
+function vrect(){return viewer.getBoundingClientRect();}
+function toView(e){const r=vrect();const cx=(e.touches?e.touches[0].clientX:e.clientX)-r.left;
+  const cy=(e.touches?e.touches[0].clientY:e.clientY)-r.top;
+  return {x:Math.max(0,Math.min(r.width,cx)),y:Math.max(0,Math.min(r.height,cy))};}
+function startDraw(e){if(!current||current.done)return;e.preventDefault();
+  const p=toView(e);drawing=true;startX=p.x;startY=p.y;
+  roiEl.style.display="block";roiEl.style.left=p.x+"px";roiEl.style.top=p.y+"px";roiEl.style.width="0px";roiEl.style.height="0px";}
+function moveDraw(e){if(!drawing)return;const p=toView(e);
+  roiEl.style.left=Math.min(startX,p.x)+"px";roiEl.style.top=Math.min(startY,p.y)+"px";
+  roiEl.style.width=Math.abs(p.x-startX)+"px";roiEl.style.height=Math.abs(p.y-startY)+"px";}
+function endDraw(){if(!drawing)return;drawing=false;
+  const r=vrect();
+  const left=parseFloat(roiEl.style.left),top=parseFloat(roiEl.style.top),w=parseFloat(roiEl.style.width),h=parseFloat(roiEl.style.height);
+  if(w<8||h<8){roiEl.style.display="none";return;}
+  current.userRoi={x:left/r.width,y:top/r.height,w:w/r.width,h:h/r.height};   // 0..1 正規化
+  $("roiStatus").textContent="指摘しました（描き直せます）";$("roiStatus").className="roi-status set";}
+viewer.addEventListener("mousedown",startDraw);window.addEventListener("mousemove",moveDraw);window.addEventListener("mouseup",endDraw);
+viewer.addEventListener("touchstart",startDraw,{passive:false});viewer.addEventListener("touchmove",moveDraw,{passive:false});viewer.addEventListener("touchend",endDraw);
+$("resetRoi").onclick=()=>{if(!current||current.done)return;roiEl.style.display="none";current.userRoi=null;$("roiStatus").textContent="未指摘";$("roiStatus").className="roi-status";};
+
+/* ========== 採点 ========== */
+function roiIoU(a,b){   // 2つの矩形(正規化)の IoU = 重なり ÷ 和集合
+  const x1=Math.max(a.x,b.x), y1=Math.max(a.y,b.y);
+  const x2=Math.min(a.x+a.w,b.x+b.w), y2=Math.min(a.y+a.h,b.y+b.h);
+  const inter=Math.max(0,x2-x1)*Math.max(0,y2-y1);
+  const uni=a.w*a.h+b.w*b.h-inter;
+  return uni>0 ? inter/uni : 0;
+}
+/* 指摘位置の採点：IoUに応じた段階的な部分点。{pts, iou, label} を返す */
+function scoreLocation(user,ans){
+  if(!user) return {pts:0, iou:0, label:"未指摘"};
+  const iou=roiIoU(user,ans);
+  const frac  = iou>=0.50?1 : iou>=0.30?0.75 : iou>=0.15?0.5 : iou>0?0.25 : 0;
+  const label = iou>=0.50?"的確" : iou>=0.30?"良好" : iou>=0.15?"おしい" : iou>0?"かすった" : "はずれ";
+  return {pts:Math.round(PT_LOC*frac), iou, label};
+}
+function scoreFinding(text,groups){
+  const t=(text||"").toLowerCase();
+  const hit=[],miss=[];
+  groups.forEach(g=>{(g.terms.some(term=>t.includes(term.toLowerCase()))?hit:miss).push(g.label);});
+  const pts=Math.round(PT_FIND*hit.length/groups.length);
+  return {pts,hit,miss};
+}
+
+$("sendBtn").onclick=()=>{
+  const m=current;if(!m||m.done)return;const c=CASES[m.tpl];
+  if(!$("diagnosis").value && !m.userRoi && !$("finding").value.trim()){alert("指摘・所見・診断名を入力してください。");return;}
+  const loc=scoreLocation(m.userRoi,c.answer);
+  m.locPts=loc.pts; m.iou=loc.iou; m.locLabel=loc.label; m.locOk=(loc.pts===PT_LOC);
+  m.dxOk=$("diagnosis").value===c.diagnosis;
+  m.findRes=scoreFinding($("finding").value,c.findingGroups);
+  m.score=m.locPts+(m.dxOk?PT_DX:0)+m.findRes.pts;
+  m.money=calcMoney(m.difficulty,m.score);
+  m.savedFinding=$("finding").value;m.savedDx=$("diagnosis").value;
+  m.done=true;showResult();refreshScore();
+  scheduleDelivery();   // 返信したので、しばらくして新着が届く
+};
+
+
+function showResult(){
+  const m=current,c=CASES[m.tpl];
+  $("toggleAns").style.display="inline-block";
+  const r=vrect();
+  ansEl.style.left=(c.answer.x*r.width)+"px";ansEl.style.top=(c.answer.y*r.height)+"px";
+  ansEl.style.width=(c.answer.w*r.width)+"px";ansEl.style.height=(c.answer.h*r.height)+"px";
+  ansEl.style.display="block";   // 送信後は正解ROIを自動表示
+  const f=m.findRes;
+  const kws=f.hit.map(l=>`<span class="kw hit">✓ ${l}</span>`).join("")+f.miss.map(l=>`<span class="kw miss">− ${l}</span>`).join("");
+  const findTag=f.pts===PT_FIND?"ok":(f.pts>0?"part":"ng");
+  $("resultBox").innerHTML=`
+    <div class="result">
+      <div class="row"><span>指摘位置 <span class="muted">(重なり ${Math.round((m.iou||0)*100)}%・${m.locLabel||'-'})</span></span><span class="tag ${m.locPts===PT_LOC?'ok':(m.locPts>0?'part':'ng')}">+${m.locPts||0} / ${PT_LOC}</span></div>
+      <div class="row"><span>診断名</span><span class="tag ${m.dxOk?'ok':'ng'}">${m.dxOk?'正解 +'+PT_DX:'不正解 0'}</span></div>
+      <div class="row"><span>所見の記載</span><span class="tag ${findTag}">+${f.pts} / ${PT_FIND}</span></div>
+      <div style="margin:6px 0">${kws}</div>
+      <div class="row"><span>この症例の得点</span><span class="tag">${m.score} / 100</span></div>
+      <div class="row"><span>獲得報酬</span><span class="reward">${yen(m.money)}</span></div>
+      <h4>正解の診断</h4><div>${c.diagnosis}</div>
+      <h4>模範所見</h4><div class="muted">${c.modelFinding}</div>
+      <h4>解説</h4><div class="muted">${c.explanation}</div>
+    </div>`;
+}
+$("toggleAns").onclick=()=>{ansEl.style.display=ansEl.style.display==="block"?"none":"block";};
+
+/* ===== ウィンドウの移動・リサイズ・前面化 ===== */
+let zCounter=60;
+function bringToFront(win){win.style.zIndex=++zCounter;}
+function centerWindow(win){
+  if(win.dataset.placed)return;
+  const w=win.offsetWidth||800, h=win.offsetHeight||560;
+  let left=(window.innerWidth-w)/2, top=(window.innerHeight-48-h)/2;
+  if(win.id==="folderWindow"){left+=40;top+=30;}   // フォルダは少しずらす
+  win.style.left=Math.max(8,left)+"px";
+  win.style.top=Math.max(8,top)+"px";
+  win.dataset.placed="1";
+}
+const MINW=360, MINH=280;
+function startResize(e,win,dir){
+  bringToFront(win);win.style.transform="none";
+  const r=win.getBoundingClientRect();
+  const sx=e.clientX,sy=e.clientY,sw=r.width,sh=r.height,sl=r.left,st=r.top;
+  function mv(ev){
+    const dx=ev.clientX-sx,dy=ev.clientY-sy;
+    if(dir.includes("e"))win.style.width=Math.max(MINW,sw+dx)+"px";
+    if(dir.includes("s"))win.style.height=Math.max(MINH,sh+dy)+"px";
+    if(dir.includes("w")){const nw=Math.max(MINW,sw-dx);win.style.width=nw+"px";win.style.left=(sl+(sw-nw))+"px";}
+    if(dir.includes("n")){const nh=Math.max(MINH,sh-dy);win.style.height=nh+"px";win.style.top=(st+(sh-nh))+"px";}
+  }
+  function up(){document.removeEventListener("mousemove",mv);document.removeEventListener("mouseup",up);}
+  document.addEventListener("mousemove",mv);document.addEventListener("mouseup",up);
+  e.preventDefault();e.stopPropagation();
+}
+function makeInteractive(win){
+  const bar=win.querySelector(".titlebar");
+  win.addEventListener("mousedown",()=>bringToFront(win));
+  // 移動（タイトルバーをドラッグ）
+  bar.addEventListener("mousedown",e=>{
+    if(e.target.closest(".winbtns"))return;
+    const r=win.getBoundingClientRect();const ox=e.clientX-r.left,oy=e.clientY-r.top;
+    const w=r.width,h=r.height;
+    win.style.transform="none";
+    function mv(ev){
+      // 左上だけでなく右下も制限し、ウィンドウ全体を画面内に収める
+      win.style.left=Math.max(0,Math.min(window.innerWidth-w,ev.clientX-ox))+"px";
+      win.style.top=Math.max(0,Math.min(window.innerHeight-h,ev.clientY-oy))+"px";
+    }
+    function up(){document.removeEventListener("mousemove",mv);document.removeEventListener("mouseup",up);}
+    document.addEventListener("mousemove",mv);document.addEventListener("mouseup",up);
+    e.preventDefault();
+  });
+  // 縁・隅でリサイズ
+  ["n","s","e","w","ne","nw","sw","se"].forEach(dir=>{
+    const hd=document.createElement("div");hd.className="redge "+dir;win.appendChild(hd);
+    hd.addEventListener("mousedown",e=>startResize(e,win,dir));
+  });
+}
+makeInteractive($("mailWindow"));
+makeInteractive($("folderWindow"));
+
+// 左メニューなどをウィンドウ幅に応じて切替
+const sizeObs=new ResizeObserver(entries=>{
+  for(const en of entries){const w=en.contentRect.width,el=en.target;
+    el.classList.toggle("w-mini", w<600);
+    el.classList.toggle("w-compact", w>=600 && w<820);
+  }
+});
+sizeObs.observe($("mailWindow"));
+
+/* ===== メールアプリの起動／終了 ===== */
+function openMail(){
+  centerWindow($("mailWindow"));
+  $("mailWindow").classList.add("open");
+  bringToFront($("mailWindow"));
+  $("taskMail").classList.add("active");
+}
+function closeMail(){
+  $("mailWindow").classList.remove("open");
+  $("taskMail").classList.remove("active");
+}
+$("mailIcon").addEventListener("dblclick",openMail);
+$("mailIcon").addEventListener("click",openMail);   // シングルでも開く
+$("taskMail").addEventListener("click",()=>{$("mailWindow").classList.contains("open")?closeMail():openMail();});
+$("closeBtn").addEventListener("click",closeMail);
+
+/* ===== 症例フォルダ（エクスプローラー） ===== */
+let expSort={key:'seq',dir:-1};   // 既定：受信が新しい順
+function openFolder(){renderExplorer();showDexList();centerWindow($("folderWindow"));$("folderWindow").classList.add("open");bringToFront($("folderWindow"));$("taskFolder").classList.add("active");}
+function closeFolder(){$("folderWindow").classList.remove("open");$("taskFolder").classList.remove("active");}
+function renderExplorer(){
+  const done=inbox.filter(m=>m.done);
+  $("expCount").textContent=done.length+" 件の症例";
+  const k=expSort.key,dir=expSort.dir;
+  const val=(m)=> k==='diagnosis'?CASES[m.tpl].diagnosis : k==='kind'?CASES[m.tpl].kind
+                 : k==='region'?CASES[m.tpl].region : k==='difficulty'?m.difficulty
+                 : k==='score'?m.score : m.seq;
+  done.sort((a,b)=>{const va=val(a),vb=val(b);
+    if(va<vb)return -dir; if(va>vb)return dir; return (a.seq-b.seq)*dir;});
+  // ヘッダの並べ替え表示
+  document.querySelectorAll('.exp-head .col').forEach(col=>{
+    const base=col.dataset.label||(col.dataset.label=col.textContent.replace(/[ ▲▼]+$/,''));
+    const on=col.dataset.sort===k;
+    col.classList.toggle('active',on);
+    col.textContent = on ? base+(dir>0?' ▲':' ▼') : base;
+  });
+  const list=$("expList");
+  if(!done.length){list.innerHTML='<div class="exp-empty">まだ経験した症例はありません。<br>メールに返信すると、ここに記録されます。</div>';return;}
+  list.innerHTML="";
+  done.forEach(m=>{
+    const c=CASES[m.tpl];const correct=m.locOk&&m.dxOk;
+    const row=document.createElement("div");row.className="exp-row";
+    row.innerHTML=`<span class="col c-name"><span class="thumb"><img src="${c.image}" alt=""></span><span class="dx">${c.diagnosis}</span></span>
+      <span class="col c-kind"><span class="kindtag ${c.kind}">${c.kind}</span></span>
+      <span class="col c-region">${c.region}</span>
+      <span class="col c-diff"><span class="dstars">${stars(m.difficulty)}</span></span>
+      <span class="col c-date">${m.date}</span>
+      <span class="col c-score"><span class="${correct?'ok':'ng'}">${m.score}</span>/100</span>`;
+    row.onclick=()=>showDex(m.id);
+    list.appendChild(row);
+  });
+}
+
+/* 図鑑エントリ表示 */
+function showDexList(){
+  $("expDetail").classList.remove("show");
+  $("expList").style.display="";
+  document.querySelector(".exp-head").style.display="";
+  $("expNav").classList.remove("active");
+  $("expPath").textContent="🖥 PC › 症例フォルダ";
+}
+function showDex(id){
+  const m=inbox.find(x=>x.id===id);if(!m)return;
+  const c=CASES[m.tpl];const correct=m.locOk&&m.dxOk;
+  const no="No."+String(m.tpl+1).padStart(3,"0");
+  $("dexCard").innerHTML=`
+    <div class="dex-left">
+      <div class="dex-img"><img src="${c.image}" alt=""><span class="dex-roi" style="left:${c.answer.x*100}%;top:${c.answer.y*100}%;width:${c.answer.w*100}%;height:${c.answer.h*100}%"></span></div>
+      <div class="dex-no">${no} ／ ${c.modality}</div>
+      <div class="dex-roinote">🟩 緑の枠が異常部位（正解ROI）</div>
+    </div>
+    <div class="dex-right">
+      <div class="dex-name">${c.diagnosis}</div>
+      <div class="dex-tags"><span class="kindtag ${c.kind}">${c.kind}</span><span class="regiontag">${c.region}</span><span class="difftag">難易度 Lv.${m.difficulty} <span class="dstars">${stars(m.difficulty)}</span></span></div>
+      <div class="dex-section"><h4>所見のポイント</h4><p>${c.modelFinding}</p></div>
+      <div class="dex-section"><h4>解説</h4><p>${c.explanation}</p></div>
+      <div class="dex-section"><h4>あなたの診断結果</h4>
+        <div class="dex-result">
+          <div class="rrow"><span>指摘位置</span><span class="${m.locOk?'ok':'ng'}">${m.locOk?'正解':'不正解'}</span></div>
+          <div class="rrow"><span>診断名</span><span class="${m.dxOk?'ok':'ng'}">${m.dxOk?'正解':'不正解'}</span></div>
+          <div class="rrow"><span>得点</span><span>${m.score} / 100</span></div>
+          <div class="rrow"><span>獲得報酬</span><span class="ok">${yen(m.money)}</span></div>
+          <div class="rrow"><span>受信</span><span>${m.date}</span></div>
+        </div>
+      </div>
+    </div>`;
+  document.querySelector(".exp-head").style.display="none";
+  $("expList").style.display="none";
+  $("expDetail").classList.add("show");
+  $("expNav").classList.add("active");
+  $("expPath").textContent="🖥 PC › 症例フォルダ › "+c.diagnosis;
+}
+$("expNav").addEventListener("click",()=>{ if($("expDetail").classList.contains("show"))showDexList(); });
+document.querySelectorAll('.exp-head .col').forEach(col=>{
+  col.addEventListener('click',()=>{const k=col.dataset.sort;
+    if(expSort.key===k)expSort.dir*=-1;
+    else{expSort.key=k;expSort.dir=(k==='seq'||k==='score')?-1:1;}
+    renderExplorer();});
+});
+$("folderIcon").addEventListener("click",openFolder);
+$("folderIcon").addEventListener("dblclick",openFolder);
+$("taskFolder").addEventListener("click",()=>{$("folderWindow").classList.contains("open")?closeFolder():openFolder();});
+$("folderClose").addEventListener("click",closeFolder);
+
+/* ========== 飾りボタンを「ぶぶっ」と振動 ========== */
+const decoySelectors=[
+  '.winbtns button:not(.close)','.gm-burger','.gm-search','.gm-avatar','.compose',
+  '.gm-nav .item','.scorecard','.tray','.list-toolbar',
+  '.taskbar .tb-icon:not(#taskMail):not(#taskFolder)','.desk-icon.generic'
+];
+function buzz(el){
+  el.classList.remove('shake');void el.offsetWidth;el.classList.add('shake');
+  if(navigator.vibrate)navigator.vibrate([40,30,40]);
+}
+document.querySelectorAll(decoySelectors.join(',')).forEach(el=>{
+  el.classList.add('decoy');
+  el.addEventListener('click',e=>{e.preventDefault();buzz(el);});
+});
+
+buildQueue();
+
+/* 起動：デスクトップ表示。メールを開かなくても配信は始まり、通知＆バッジが動く */
+showList();
+scheduleDelivery();
+</script>
+</body>
+</html>
